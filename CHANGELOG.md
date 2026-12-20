@@ -3,6 +3,11 @@
 All notable changes to the System Design Study Framework are documented here.
 The framework uses semantic versioning (see `VERSION`).
 
+## [Unreleased]
+
+### Added
+- Licensing: MIT for code and tooling (`LICENSE`), CC BY 4.0 for learning content and documentation (`LICENSE-CONTENT`), with a License section in `README.md`.
+
 ## [1.0.0] — 2026-12-20
 
 Initial public framework release.

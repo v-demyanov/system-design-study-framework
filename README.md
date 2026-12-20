@@ -244,6 +244,15 @@ scripts/study maintenance off
 
 ---
 
+## License
+
+- **Code and tooling — MIT:** `scripts/`, `.pi/extensions/`, `.opencode/plugins/`, harness adapters and configuration files. See [`LICENSE`](LICENSE).
+- **Learning content and documentation — CC BY 4.0:** `content/`, `agent-workflow/`, `AGENTS.md`, `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, and placeholder READMEs in `notes/`, `designs/`, `mocks/`. See [`LICENSE-CONTENT`](LICENSE-CONTENT).
+
+Attribution under CC BY 4.0 means crediting Vladislav Demyanov, linking to the license, and indicating changes. Contributions are accepted under the same licenses (inbound = outbound).
+
+---
+
 ## Help
 
 Ask the agent `help` (or `how does this framework work`, `what should I do next`). The `framework-help` skill shows your current module and progress, explains the lesson and module lifecycle, and lists the commands and prompts you need. The same overview is in this README and in [`content/<lang>/README.md`](content/en/README.md).
