@@ -1,0 +1,337 @@
+#!/usr/bin/env python3
+"""Harness-neutral study state CLI.
+
+Reads and writes .study/state.json and .study/config.json.
+All harnesses can call this script; adapters only translate their own
+tool/permission hooks into calls to these commands.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+from datetime import date
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+STUDY_DIR = ROOT / ".study"
+STATE_PATH = STUDY_DIR / "state.json"
+CONFIG_PATH = STUDY_DIR / "config.json"
+BACKUP_PATH = STUDY_DIR / "maintenance-backup.json"
+LEGACY_GATE_PATH = ROOT / ".opencode" / "module-gate.json"
+
+MODULE_RE = re.compile(r"(?:^|/)(?:content/[^/]+/)?modules/(\d{2})[-_]")
+PROTECTED_PATHS = {
+    ".study/state.json",
+    ".study/maintenance-backup.json",
+}
+
+
+def today() -> str:
+    return date.today().isoformat()
+
+
+def default_state() -> dict:
+    return {
+        "activeModule": 1,
+        "maxUnlockedModule": 1,
+        "completedModules": [],
+        "tasksComplete": False,
+        "maintenance": False,
+        "updatedAt": today(),
+    }
+
+
+def normalize_state(raw: dict) -> dict:
+    state = default_state()
+    state.update(raw)
+    active = int(raw.get("activeModule", raw.get("currentModule", 1)))
+    maximum = int(raw.get("maxUnlockedModule", raw.get("currentModule", active)))
+    state["activeModule"] = active
+    state["maxUnlockedModule"] = max(maximum, active)
+    state["completedModules"] = sorted({int(x) for x in raw.get("completedModules", [])})
+    state["tasksComplete"] = bool(raw.get("tasksComplete", False))
+    state["maintenance"] = bool(raw.get("maintenance", False))
+    return state
+
+
+def read_json(path: Path, fallback: dict) -> dict:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return fallback
+    except json.JSONDecodeError as exc:
+        raise SystemExit(f"Invalid JSON in {path}: {exc}")
+
+
+def write_json_atomic(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(path)
+
+
+def read_state() -> dict:
+    return normalize_state(read_json(STATE_PATH, default_state()))
+
+
+def write_state(state: dict) -> None:
+    state = normalize_state(state)
+    state["updatedAt"] = today()
+    write_json_atomic(STATE_PATH, state)
+    # Compatibility mirror for legacy OpenCode plugins. The canonical file is .study/state.json.
+    legacy = dict(state)
+    legacy["currentModule"] = state["maxUnlockedModule"]
+    try:
+        write_json_atomic(LEGACY_GATE_PATH, legacy)
+    except OSError:
+        pass
+
+
+def read_config() -> dict:
+    cfg = {"language": "en"}
+    cfg.update(read_json(CONFIG_PATH, {}))
+    return cfg
+
+
+def write_config(cfg: dict) -> None:
+    write_json_atomic(CONFIG_PATH, cfg)
+
+
+def skipped_for(state: dict, target: int) -> list[int]:
+    return [n for n in range(1, target) if n not in state["completedModules"]]
+
+
+def print_status(state: dict, cfg: dict) -> None:
+    language = cfg.get("language", "en")
+    print(f"Active module: {state['activeModule']}")
+    print(f"Max unlocked module: {state['maxUnlockedModule']}")
+    done = ", ".join(str(n) for n in state["completedModules"]) or "none"
+    print(f"Completed modules: {done}")
+    print(f"Tasks complete: {'yes' if state['tasksComplete'] else 'no'}")
+    print(f"Maintenance mode: {'yes' if state['maintenance'] else 'no'}")
+    print(f"Language: {language}")
+    print(f"Content directory: content/{language}")
+    print(f"Notes directory: notes/{language}")
+    skipped = skipped_for(state, state["activeModule"])
+    if skipped:
+        print(f"Unfinished earlier modules: {', '.join(str(n) for n in skipped)}")
+
+
+def cmd_status(args: argparse.Namespace) -> int:
+    state = read_state()
+    cfg = read_config()
+    if args.json:
+        payload = dict(state)
+        payload["language"] = cfg.get("language", "en")
+        payload["contentDir"] = f"content/{cfg.get('language', 'en')}"
+        payload["notesDir"] = f"notes/{cfg.get('language', 'en')}"
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        print_status(state, cfg)
+    return 0
+
+
+def confirm(prompt: str) -> bool:
+    if not sys.stdin.isatty():
+        print("Confirmation required. Re-run with --yes after user approval.", file=sys.stderr)
+        return False
+    answer = input(f"{prompt} [y/N]: ").strip().lower()
+    return answer in {"y", "yes", "д", "да"}
+
+
+def cmd_switch(args: argparse.Namespace) -> int:
+    target = args.module
+    if not 1 <= target <= 8:
+        print("Module must be an integer from 1 to 8.", file=sys.stderr)
+        return 2
+
+    state = read_state()
+    if state["maintenance"]:
+        print("Maintenance mode is active; finish framework maintenance first.", file=sys.stderr)
+        return 1
+
+    skipped = skipped_for(state, target)
+    prompt = f"Switch active module to {target}"
+    if skipped:
+        prompt += f" (unfinished earlier modules: {', '.join(map(str, skipped))})"
+    prompt += "?"
+    if not args.yes and not confirm(prompt):
+        print("Cancelled.")
+        return 1
+
+    state["activeModule"] = target
+    state["maxUnlockedModule"] = max(state["maxUnlockedModule"], target)
+    state["tasksComplete"] = target in state["completedModules"]
+    write_state(state)
+
+    print(f"Active module: {target}. Max unlocked: {state['maxUnlockedModule']}.")
+    print(f"Completed: {', '.join(map(str, state['completedModules'])) or 'none'}.")
+    if skipped:
+        print(
+            f"Warning: earlier modules {', '.join(map(str, skipped))} are not closed. "
+            "They are not marked completed."
+        )
+    return 0
+
+
+def cmd_complete(args: argparse.Namespace) -> int:
+    target = args.module
+    if not 1 <= target <= 8:
+        print("Module must be an integer from 1 to 8.", file=sys.stderr)
+        return 2
+    state = read_state()
+    state["completedModules"] = sorted(set(state["completedModules"]) | {target})
+    if state["activeModule"] == target:
+        state["tasksComplete"] = True
+    write_state(state)
+    print(f"Module {target} marked completed.")
+    return 0
+
+
+def cmd_tasks(args: argparse.Namespace) -> int:
+    state = read_state()
+    state["tasksComplete"] = args.state
+    write_state(state)
+    print(f"Tasks complete: {'yes' if args.state else 'no'}.")
+    return 0
+
+
+def cmd_maintenance(args: argparse.Namespace) -> int:
+    state = read_state()
+    if args.action == "on":
+        if state["maintenance"]:
+            print("Maintenance mode is already active.")
+            return 0
+        write_json_atomic(BACKUP_PATH, state)
+        state["maintenance"] = True
+        state["maxUnlockedModule"] = 8
+        write_state(state)
+        print("Maintenance mode enabled (all modules unlocked).")
+        return 0
+    if args.action == "off":
+        if BACKUP_PATH.exists():
+            backup = normalize_state(read_json(BACKUP_PATH, state))
+            backup["maintenance"] = False
+            write_state(backup)
+            BACKUP_PATH.unlink(missing_ok=True)
+            print(f"Maintenance mode disabled. Restored module {backup['maxUnlockedModule']}.")
+        else:
+            state["maintenance"] = False
+            write_state(state)
+            print("Maintenance mode disabled.")
+        return 0
+    print("Use: study maintenance on|off", file=sys.stderr)
+    return 2
+
+
+def module_for_path(path: str) -> int | None:
+    normalized = path.replace("\\", "/").lstrip("./")
+    match = MODULE_RE.search(normalized)
+    return int(match.group(1)) if match else None
+
+
+def cmd_guard(args: argparse.Namespace) -> int:
+    state = read_state()
+    raw_path = args.path
+    try:
+        rel = str(Path(raw_path).resolve().relative_to(ROOT)).replace("\\", "/")
+    except ValueError:
+        rel = raw_path.replace("\\", "/")
+    if rel in PROTECTED_PATHS:
+        print(f"Blocked: {rel} is protected state; use scripts/study.", file=sys.stderr)
+        return 1
+    module = module_for_path(rel)
+    if module is not None and module > state["maxUnlockedModule"]:
+        print(
+            f"Blocked: module {module} is locked (max unlocked {state['maxUnlockedModule']}).",
+            file=sys.stderr,
+        )
+        return 1
+    return 0
+
+
+def cmd_check_staged(_: argparse.Namespace) -> int:
+    state = read_state()
+    maximum = state["maxUnlockedModule"]
+    try:
+        staged = subprocess.check_output(
+            ["git", "diff", "--cached", "--name-only"], cwd=ROOT, text=True
+        ).splitlines()
+    except subprocess.CalledProcessError:
+        return 0
+    bad = []
+    for path in staged:
+        number = module_for_path(path)
+        if number is not None and number > maximum:
+            bad.append((path, number))
+    if bad:
+        print("[study] Cannot commit files from locked modules:")
+        for path, number in bad:
+            print(f"  - {path} (module {number})")
+        print(f"Max unlocked module is {maximum}. Use scripts/study to manage progress.")
+        return 1
+    return 0
+
+
+def cmd_language(args: argparse.Namespace) -> int:
+    cfg = read_config()
+    if args.code:
+        cfg["language"] = args.code.strip().lower()
+        write_config(cfg)
+        print(f"Language: {cfg['language']} (content/{cfg['language']}, notes/{cfg['language']})")
+    else:
+        print(cfg.get("language", "en"))
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="study", description="Harness-neutral study state CLI")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_status = sub.add_parser("status", help="Show study state")
+    p_status.add_argument("--json", action="store_true")
+    p_status.set_defaults(func=cmd_status)
+
+    p_switch = sub.add_parser("switch", help="Switch active module")
+    p_switch.add_argument("module", type=int)
+    p_switch.add_argument("--yes", action="store_true", help="Skip interactive confirmation")
+    p_switch.set_defaults(func=cmd_switch)
+
+    p_complete = sub.add_parser("complete", help="Mark a module completed")
+    p_complete.add_argument("module", type=int)
+    p_complete.set_defaults(func=cmd_complete)
+
+    p_tasks = sub.add_parser("tasks", help="Set tasksComplete for the active module")
+    p_tasks.add_argument("state", type=lambda x: x.lower() in {"1", "true", "yes", "on"})
+    p_tasks.set_defaults(func=cmd_tasks)
+
+    p_maint = sub.add_parser("maintenance", help="Enable/disable framework maintenance mode")
+    p_maint.add_argument("action", choices=["on", "off"])
+    p_maint.set_defaults(func=cmd_maintenance)
+
+    p_guard = sub.add_parser("guard", help="Check whether a path is editable")
+    p_guard.add_argument("path")
+    p_guard.set_defaults(func=cmd_guard)
+
+    p_check = sub.add_parser("check-staged", help="Pre-commit check for staged module files")
+    p_check.set_defaults(func=cmd_check_staged)
+
+    p_lang = sub.add_parser("language", help="Show or set study language")
+    p_lang.add_argument("code", nargs="?")
+    p_lang.set_defaults(func=cmd_language)
+
+    return parser
+
+
+def main() -> int:
+    parser = build_parser()
+    args = parser.parse_args()
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

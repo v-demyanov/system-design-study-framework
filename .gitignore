@@ -1,0 +1,4 @@
+.DS_Store
+.opencode/module-gate-maintenance.json
+.study/maintenance-backup.json
+.study/*.tmp

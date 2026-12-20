@@ -1,0 +1,10 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "permissions": [
+    {
+      "action": "module.switch",
+      "resource": "*",
+      "effect": "ask"
+    }
+  ]
+}
