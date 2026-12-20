@@ -126,6 +126,9 @@ AGENTS.md                 # universal rules for the agent
 README.md                 # this overview
 VERSION                   # framework version
 CHANGELOG.md              # what changed between framework versions
+CONTRIBUTING.md           # how to contribute to the framework
+LICENSE                   # MIT license for code and tooling
+LICENSE-CONTENT           # CC BY 4.0 license for content and documentation
 agent-workflow/           # canonical skills and roles (English)
   skills/
     framework-help/       # how to use the framework, current state, next steps
@@ -146,6 +149,7 @@ scripts/study             # state CLI (Python 3, stdlib only)
   state.json              # active/unlocked/completed module state
   config.json             # preferences, e.g. {"language":"en"}
 .githooks/pre-commit      # validates staged module files via scripts/study
+.github/                  # issue and PR templates, contribution policy CI
 .agents/skills/           # Agent Skills standard pointers (Pi and others)
 .pi/                      # Pi adapter: skills, agents, subagent extension
 .claude/                  # Claude Code adapter
@@ -209,7 +213,7 @@ Adapters contain only metadata and pointers; canonical instructions live in `AGE
 
 The framework keeps **framework-owned** and **learner-owned** files strictly apart, so upstream updates merge cleanly:
 
-- **Framework-owned** (updated by upstream): `AGENTS.md`, `README.md`, `VERSION`, `CHANGELOG.md`, `agent-workflow/`, `content/`, `scripts/`, `.githooks/`, harness adapters (`.pi/`, `.claude/`, `.codex/`, `.opencode/`, `.agents/`), placeholder READMEs in `notes/`, `designs/`, `mocks/`.
+- **Framework-owned** (updated by upstream): `AGENTS.md`, `README.md`, `VERSION`, `CHANGELOG.md`, `CONTRIBUTING.md`, `LICENSE`, `LICENSE-CONTENT`, `.github/`, `agent-workflow/`, `content/`, `scripts/`, `.githooks/`, harness adapters (`.pi/`, `.claude/`, `.codex/`, `.opencode/`, `.agents/`), placeholder READMEs in `notes/`, `designs/`, `mocks/`.
 - **Learner-owned** (never touched by upstream): `notes/<lang>/*` (your conspects and `PROGRESS.md`), `designs/*`, `mocks/*`, and the values in `.study/state.json` and `.study/config.json`.
 
 Your fork is created from this repository, so `origin` points to your fork. Add the framework repository as `upstream` once:
@@ -241,6 +245,14 @@ scripts/study maintenance on    # unlock all modules, preserving the active one
 # ... edit framework files ...
 scripts/study maintenance off
 ```
+
+---
+
+## Contributing
+
+Learners study in their own fork and keep notes, designs, mock reports, and progress there — learner-owned files are never sent upstream.
+
+Improvements to the framework itself (curriculum, templates, skills, `scripts/study`, harness adapters, docs) are welcome as pull requests to `main`. See [`CONTRIBUTING.md`](CONTRIBUTING.md) for accepted files, content rules, commit style (Conventional Commits), and the PR workflow. Bugs and content suggestions go through the issue templates in [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE/).
 
 ---
 

@@ -7,6 +7,7 @@ The framework uses semantic versioning (see `VERSION`).
 
 ### Added
 - Licensing: MIT for code and tooling (`LICENSE`), CC BY 4.0 for learning content and documentation (`LICENSE-CONTENT`), with a License section in `README.md`.
+- Contribution workflow: `CONTRIBUTING.md` (scope, ground rules, Conventional Commits style, PR process), GitHub issue templates, PR template, and a Contributing section in `README.md`.
 
 ## [1.0.0] — 2026-12-20
 

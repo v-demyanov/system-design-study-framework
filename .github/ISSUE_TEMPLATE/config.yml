@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: How the framework works
+    url: https://github.com/v-demyanov/system-design-study-framework/blob/main/README.md
+    about: Overview, quick start, curriculum, and fork update guide.
+  - name: Contributing guide
+    url: https://github.com/v-demyanov/system-design-study-framework/blob/main/CONTRIBUTING.md
+    about: What we accept, commit style, and pull request workflow.
